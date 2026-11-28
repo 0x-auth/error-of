@@ -25,8 +25,8 @@ def load_file(path):
 class WaveExplorer:
     def __init__(self, verify, domain="real", dim=2, bounds=(-10.0, 10.0), width=48, tol=1e-6):
         self.verify, self.domain, self.dim, self.bounds, self.width, self.tol = verify, domain, dim, bounds, width, tol
-        self.vocab = {k: [k] for k in ("contract", "mirror", "origin_mirror", "orthogonal", "fine_step", "twin_slide")}
-        self.weights = {k: 1.0 for k in self.vocab}; self.synth = []
+        self.vocab = {k: [k] for k in ("contract", "mirror", "origin_mirror", "orthogonal", "fine_step", "twin_slide", "axial")}
+        self.weights = {k: 1.0 for k in self.vocab}; self.synth = []; self.lin = 1.0
 
     def _seed(self, i, jitter=0.0):
         p = 2.0 * math.tan(math.radians(((i / (self.width + 1)) * 89.0 + jitter) % 89.5))
@@ -54,6 +54,12 @@ class WaveExplorer:
             else: a[random.randrange(self.dim)] ^= 1
             return a
         lo, hi = self.bounds
+        if atom == "axial":
+            # one coordinate at a time, in error units: follows the creases of |x| (L1) minima without diagonal overshoot
+            a = list(st); d = random.randrange(len(a))
+            h = max(1.0, self.lin / len(a)) if self.domain == "int" else self.lin / len(a)
+            a[d] = max(lo, min(hi, a[d] + h * random.choice([-1.0, 1.0])))
+            return [int(round(x)) for x in a] if self.domain == "int" else a
         if atom == "twin_slide" and len(st) >= 2:
             a = list(st); i, j = random.sample(range(len(a)), 2)
             gm = math.sqrt(abs(a[i] * a[j])) if a[i] * a[j] > 0 else (a[i] + a[j]) * 0.5
@@ -98,6 +104,11 @@ class WaveExplorer:
               transformation=name, outcome="continued")
         return bst, berr
 
+    def _key(self, st):
+        if self.domain in ("perm", "bits", "int"): return tuple(st)
+        q = self.tol or 1e-12
+        return tuple(round(v / q) for v in st)
+
     def run(self, max_waves=150, label="verifier"):
         wave = []
         for i in range(1, self.width + 1):
@@ -112,7 +123,8 @@ class WaveExplorer:
             span = (self.bounds[1] - self.bounds[0]) * 0.25; floor = self.tol or 1e-5
             imp = False; sc = max(floor, min(span, berr * 0.25))
             # two units: error ~ distance near a simple zero, error ~ distance^2 near a minimum
-            sq = max(floor, min(span, math.sqrt(berr) * 0.25))
+            sq = max(floor, min(span, math.sqrt(berr) * 0.25)); self.lin = sc
+            seen = {self._key(n["st"]) for n in wave}
             for ni, n in enumerate(wave):
                 tot = sum(self.weights.values()); r, acc = random.uniform(0, tot), 0.0; mv = "contract"
                 for k, wv in self.weights.items():
@@ -121,6 +133,11 @@ class WaveExplorer:
                 # even nodes walk their own path in error units; odd nodes circle the global best in root units
                 cand, anchor, unit = (n["st"], n["pbst"], sc) if ni % 2 == 0 else (bst, bst, sq)
                 for a in self.vocab[mv]: cand = self._step(cand, anchor, a, unit)
+                for _ in range(3):
+                    # resolvability: a state already held by the wave is not evaluated again; kick it sideways
+                    if self._key(cand) not in seen: break
+                    cand = self._step(cand, cand, "orthogonal", unit)
+                seen.add(self._key(cand))
                 ce = float(self.verify(cand)); dg = diagnose(n["w"].prev, n["w"].last, ce)
                 if ce <= n["err"] or dg["state"] in ("converging", "arrived"):
                     changed = (cand != n["st"]); n["st"], n["err"] = cand, ce; n["w"].step(ce); self.weights[mv] = min(20.0, self.weights[mv] * (1.25 if changed else 0.98))
