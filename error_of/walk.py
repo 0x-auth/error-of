@@ -64,7 +64,7 @@ def diagnose(e_prev, e_last, e_now, tol=STRAIGHT_TOL):
     if abs(k) < 2:
         out["rate"] = 1.0                              # |r| = 1: on the circle
         return {**out, "state": "cycling"}
-    small = (k - math.copysign(math.sqrt(k * k - 4), k)) / 2   # root with |r| < 1
+    small = 2 / (k + math.copysign(math.sqrt(k * k - 4), k))   # root with |r| < 1 (1/other root: no cancellation)
     if abs(e_now) < abs(e_last):
         return {**out, "rate": abs(small), "state": "converging"}
     return {**out, "rate": 1 / abs(small), "state": "diverging"}

@@ -98,6 +98,23 @@ def cmd_walk(values):
     return 0 if last and last["state"] in ("arrived", "converging") else 1
 
 
+
+def cmd_explore(argv):
+    from . import explore
+    if not argv or argv[0] in ("-h", "--help"):
+        print("usage: error-of explore <expr | verifier.py> [--int] [--waves N] [--width N] [--bounds LO HI]")
+        return 2
+    t, is_i = argv[0], "--int" in argv
+    wv = int(argv[argv.index("--waves")+1]) if "--waves" in argv else 150
+    wd = int(argv[argv.index("--width")+1]) if "--width" in argv else 48
+    b = (float(argv[argv.index("--bounds")+1]), float(argv[argv.index("--bounds")+2])) if "--bounds" in argv else ((-100., 100.) if is_i else (-10., 10.))
+    if os.path.isfile(t): vf, vn, dm, di, tol = explore.load_file(t); lbl = os.path.basename(t)
+    else: vf, vn, dm, di = explore.compile_inline(t, is_i); tol = 0.0 if is_i else 1e-6; lbl = t
+    st, err, best, w, sy = explore.WaveExplorer(vf, dm, di, b, wd, tol).run(wv, lbl)
+    top = ", ".join(f"{k}:{w[k]:.1f}" for k in sorted(w, key=w.get, reverse=True)[:3])
+    print(f"Target: {lbl} | Waves: {st} | Err: {err:.6g} | Sol: {dict(zip(vn, best)) if isinstance(best, list) and len(best)==len(vn) else best} | Top: [{top}]")
+    return 0 if err <= tol else 1
+
 def main():
     a = sys.argv[1:]
     out_dir = os.environ.get("ERROR_OF_OUT", "output")
@@ -112,6 +129,7 @@ def main():
         return cmd_search(" ".join(a[1:]))
     if a[0] == "patterns":
         return cmd_patterns()
+    if a[0] == "explore" and len(a) > 1: return cmd_explore(a[1:])
     if a[0] == "walk" and len(a) > 1:
         return cmd_walk(a[1:])
     print(__doc__)
