@@ -92,6 +92,7 @@ class Ties(unittest.TestCase):
         r1, c1 = run(pdf, out, state)
         self.assertIn(r1.returncode, (0, 3), r1.stderr)
         first = json.load(open(state))["winner"]
+        self.assertIn("I4 coverage: 1 table(s), 1 checked, 0 abstained, 0 fired", r1.stdout)
         # A clean payslip ties every representation at 0; with no history the
         # tie is broken by order and the run says so.
         self.assertEqual([o["outcome"] for o in c1], ["tie broken by order"])

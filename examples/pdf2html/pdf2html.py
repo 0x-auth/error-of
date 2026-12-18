@@ -827,11 +827,15 @@ def main():
     attempts = []
     for rep in REPRESENTATIONS:
         blocks = [represent(p, rep["merge_gap"]) for p in pages]
-        viol, abstained = [], []
+        viol, abstained, i4 = [], [], {"tables": 0, "abstained": 0, "fired": 0}
         for p, b in zip(pages, blocks):
             ov, ab = check_order(b)
             viol += check_conservation(p, b) + check_cells(b) + ov
             abstained += ab
+            i4["tables"] += sum(1 for x in b if x["t"] == "table" and "geo" in x)
+            i4["abstained"] += len(ab)
+            i4["fired"] += len(ov)
+        rep = dict(rep, i4=i4)
         attempts.append((len(viol), rep, blocks, viol))
         print(f"  representation '{rep['name']}': {len(viol)} violation(s)"
               + (f", I4 abstained on {len(abstained)} table(s)" if abstained else ""))
@@ -879,6 +883,17 @@ def main():
                     assumption="list order is a fair tie-break",
                     transformation=f"take the first, '{best[1]['name']}'", outcome="tie broken by order")
     save_state(state_path, best[1]["name"])
+
+    # I4 coverage as a number, not an assumption: a family of documents that
+    # abstains on most tables has I4 switched off while it still looks present.
+    c = best[1]["i4"]
+    judged = c["tables"] - c["abstained"]
+    print(f"  I4 coverage: {c['tables']} table(s), {judged} checked, "
+          f"{c['abstained']} abstained, {c['fired']} fired")
+    observe(**{"class": "Representation"}, boundary="I4 coverage",
+            observation=f"tables={c['tables']} checked={judged} abstained={c['abstained']} fired={c['fired']}",
+            assumption="I4 is judging most tables",
+            transformation="none: coverage report", outcome="coverage")
     with open(dst, "w") as f:
         page = render(best[2], src, graphics_layer(src, pages) if want_graphics else None)
         f.write(page if inline_assets else split_assets(page, dst))
