@@ -8,7 +8,7 @@ stderr) and the next representation is tried. The output is the
 representation that violates the fewest invariants, together with the
 record of what each attempt revealed.
 
-    python3 pdf2html.py input.pdf [output.html]
+    python3 pdf2html.py input.pdf [output.html] [--state FILE]
 
 Invariants
   I0 coverage       every character drawn on the page is in some word
@@ -19,6 +19,15 @@ Invariants
   I3 sums           where a row is labelled total/gross/sum, the numbers above
                     it in the same column add up to it (checked on the source
                     geometry, so it does not depend on the representation)
+  I4 column order   every table row reads in the same direction as its header
+                    row (direction read from the header, not assumed; the check
+                    abstains, and says so, when the header has no single
+                    direction)
+
+Every representation is scored. Ties go to the previous winner when --state
+FILE is given (for a run over similar documents), otherwise to list order, and
+the decision is logged: "held on tie" carries no information, "change point"
+means the previous winner lost on violations, so the document changed.
 
 Graphics (vectors and images) come out as one SVG per page, chosen the same
 way; see the graphics section for G1-G3. --no-graphics skips them.
@@ -181,14 +190,18 @@ def gutters(rows):
 
 
 def assign(rows, cols):
-    grid = []
+    """Place cells into columns. Returns the text grid and, for each output
+    cell, the source x-extent of what went into it (None if empty), so checks
+    can compare the output arrangement with the page."""
+    grid, geo = [], []
     for r in rows:
         g = [[] for _ in cols]
         for c in r:
             best = max(range(len(cols)), key=lambda i: min(cols[i][1], c["x1"]) - max(cols[i][0], c["x0"]))
-            g[best].append(c["text"])
-        grid.append([" ".join(x) for x in g])
-    return grid
+            g[best].append(c)
+        grid.append([" ".join(c["text"] for c in x) for x in g])
+        geo.append([(min(c["x0"] for c in x), max(c["x1"] for c in x)) if x else None for x in g])
+    return grid, geo
 
 
 # ------------------------------------------------------------ representation
@@ -207,7 +220,8 @@ def represent(page, merge_gap):
                 j += 1
             rows = [l["cells"] for l in lines[i:j]]
             cols = gutters(rows)
-            blocks.append({"t": "table", "rows": assign(rows, cols), "cells": [c for r in rows for c in r]})
+            grid, geo = assign(rows, cols)
+            blocks.append({"t": "table", "rows": grid, "geo": geo, "cells": [c for r in rows for c in r]})
             i = j
         else:
             l = lines[i]
@@ -261,6 +275,50 @@ def check_cells(blocks):
     return [dict(cls="Representation", boundary="one column per gutter",
                  observation=f"{len(v)} cells run a number straight into words, e.g. {v[:3]}",
                  assumption="words closer than the merge distance belong to the same cell")]
+
+
+def row_direction(xs):
+    """+1 if the x-centres increase along the row, -1 if they decrease,
+    None if they are not strictly one or the other (or fewer than two)."""
+    if len(xs) < 2:
+        return None
+    d = [b - a for a, b in zip(xs, xs[1:])]
+    if all(v > 0 for v in d):
+        return 1
+    if all(v < 0 for v in d):
+        return -1
+    return None
+
+
+def check_order(blocks):
+    """I4: within a table, every row reads in the same direction as its header.
+
+    The direction is not assumed. It is read from the first row: the x-centres
+    of its cells, taken in output order, must run strictly one way. Each data
+    row with two or more cells must run the same way. If the header itself has
+    no clean direction (fewer than two cells, a merged or two-line header), the
+    check abstains for that table instead of guessing; abstentions are returned
+    separately so 'could not judge' never looks like 'judged clean'.
+
+    I1-I3 cannot see this: swapping two whole columns keeps every word, keeps
+    cells unfused, and keeps sums if the totals move with their columns."""
+    viol, abstain = [], []
+    for b in blocks:
+        if b["t"] != "table" or "geo" not in b:
+            continue
+        rows = [[(g[0] + g[1]) / 2 for g in r if g] for r in b["geo"]]
+        head = row_direction(rows[0]) if rows else None
+        if head is None:
+            abstain.append(" | ".join(c for c in b["rows"][0] if c)[:60] if b["rows"] else "")
+            continue
+        bad = [k for k, xs in enumerate(rows[1:], 1) if len(xs) >= 2 and row_direction(xs) != head]
+        if bad:
+            k = bad[0]
+            viol.append(dict(cls="Representation", boundary="column order",
+                             observation=f"{len(bad)} row(s) run against their header's direction, "
+                                         f"e.g. {[c for c in b['rows'][k] if c][:4]}",
+                             assumption="the output keeps the page's column order"))
+    return viol, abstain
 
 
 def check_sums(page):
@@ -689,9 +747,30 @@ REPRESENTATIONS = [
 ]
 
 
+def load_state(path):
+    if not path:
+        return None
+    try:
+        with open(path) as f:
+            return json.load(f).get("winner")
+    except (OSError, ValueError):
+        return None
+
+
+def save_state(path, winner):
+    if path:
+        with open(path, "w") as f:
+            json.dump({"winner": winner}, f)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__); return 2
+    state_path = None
+    if "--state" in sys.argv:
+        k = sys.argv.index("--state")
+        state_path = sys.argv[k + 1] if k + 1 < len(sys.argv) else None
+        del sys.argv[k:k + 2]
     args = [a for a in sys.argv[1:] if a not in ("--no-graphics", "--inline")]
     want_graphics = "--no-graphics" not in sys.argv
     inline_assets = "--inline" in sys.argv
@@ -748,20 +827,58 @@ def main():
     attempts = []
     for rep in REPRESENTATIONS:
         blocks = [represent(p, rep["merge_gap"]) for p in pages]
-        viol = []
+        viol, abstained = [], []
         for p, b in zip(pages, blocks):
-            viol += check_conservation(p, b) + check_cells(b)
+            ov, ab = check_order(b)
+            viol += check_conservation(p, b) + check_cells(b) + ov
+            abstained += ab
         attempts.append((len(viol), rep, blocks, viol))
-        print(f"  representation '{rep['name']}': {len(viol)} violation(s)")
+        print(f"  representation '{rep['name']}': {len(viol)} violation(s)"
+              + (f", I4 abstained on {len(abstained)} table(s)" if abstained else ""))
         for v in viol:
             observe(**{"class": v["cls"]}, boundary=v["boundary"], observation=v["observation"],
                     assumption=v["assumption"],
                     transformation=f"try a representation after '{rep['name']}'",
                     outcome="next representation")
-        if not viol:
-            break
+        if abstained:
+            observe(**{"class": "Representation"}, boundary="column order",
+                    observation=f"I4 could not judge {len(abstained)} table(s) under '{rep['name']}': "
+                                f"header has no single direction, e.g. {abstained[0]!r}",
+                    assumption="the first row of a table is a one-line header",
+                    transformation="none: abstain rather than guess", outcome="abstained")
 
-    best = min(attempts, key=lambda a: a[0])
+    # Every representation is scored, so ties are visible. A tie goes to last
+    # run's winner when --state names one; otherwise to list order. Either way
+    # the decision is logged, and the two events that look the same in the
+    # output are kept apart: the previous winner holding on a tie carries no
+    # information, the previous winner losing on violations means the
+    # document changed.
+    low = min(a[0] for a in attempts)
+    tied = [a for a in attempts if a[0] == low]
+    prev = load_state(state_path)
+    names = [a[1]["name"] for a in tied]
+    if prev and prev in names:
+        best = tied[names.index(prev)]
+        if len(tied) > 1:
+            observe(**{"class": "Representation"}, boundary="representation choice",
+                    observation=f"tie at {low} violation(s) between {names}; previous winner '{prev}' held",
+                    assumption="layout unchanged since the last document",
+                    transformation="keep the previous winner", outcome="held on tie")
+    else:
+        best = tied[0]
+        if prev:
+            pv = next((a[0] for a in attempts if a[1]["name"] == prev), None)
+            observe(**{"class": "Representation"}, boundary="representation choice",
+                    observation=f"previous winner '{prev}' lost: {pv} violation(s) against {low} "
+                                f"for '{best[1]['name']}'",
+                    assumption="layout unchanged since the last document",
+                    transformation=f"switch to '{best[1]['name']}'", outcome="change point")
+        elif len(tied) > 1:
+            observe(**{"class": "Representation"}, boundary="representation choice",
+                    observation=f"tie at {low} violation(s) between {names}; no previous winner",
+                    assumption="list order is a fair tie-break",
+                    transformation=f"take the first, '{best[1]['name']}'", outcome="tie broken by order")
+    save_state(state_path, best[1]["name"])
     with open(dst, "w") as f:
         page = render(best[2], src, graphics_layer(src, pages) if want_graphics else None)
         f.write(page if inline_assets else split_assets(page, dst))
