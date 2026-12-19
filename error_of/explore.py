@@ -1,4 +1,5 @@
 import ast, importlib.util, json, math, os, random, sys
+from . import core
 from .walk import Walk, diagnose
 
 def _emit(**kw): print("ERROR-OF " + json.dumps(kw, default=str), file=sys.stderr)
@@ -22,11 +23,84 @@ def load_file(path):
     dom = getattr(mod, "DOMAIN", "real"); dim = getattr(mod, "DIM", 2)
     return mod.verify, getattr(mod, "VARS", [f"x{i}" for i in range(dim)]), dom, dim, getattr(mod, "TOL", 1e-6 if dom == "real" else 0.0)
 
+
+# ------------------------------------------------------------------- priors
+# What a run learns about which moves work is a property of the SPACE
+# (domain, dim), not of the one target. `run` keeps its cases; explore kept
+# nothing. These two functions close that gap: weights and synthesized
+# composites survive the process and bias the next run's opening wave.
+
+def priors_path():
+    return os.path.dirname(core.kb_path()) + "/atoms.json"
+
+
+def _priors_key(domain, dim):
+    return f"{domain}:{dim}"
+
+
+def load_priors(domain, dim):
+    """Return {"weights": {...}, "vocab": {...}, "runs": n} for this space, or empty."""
+    try:
+        with open(priors_path()) as f:
+            return json.load(f).get(_priors_key(domain, dim), {})
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_priors(domain, dim, weights, vocab, solved, waves):
+    """Blend this run's weights into the stored ones. A run that solved counts
+    double; a run that exhausted its waves still counts, because a move that
+    failed everywhere is information too."""
+    path = priors_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path) as f:
+            all_p = json.load(f)
+    except (FileNotFoundError, ValueError):
+        all_p = {}
+    key = _priors_key(domain, dim)
+    cur = all_p.get(key, {"weights": {}, "vocab": {}, "runs": 0})
+    alpha = 0.45 if solved else 0.2
+    w = dict(cur.get("weights", {}))
+    for k, v in weights.items():
+        w[k] = (1 - alpha) * w.get(k, 1.0) + alpha * float(v)
+    # keep only composites that earned their place: above the base mean
+    base = [w[k] for k in w if "->" not in k] or [1.0]
+    cutoff = sum(base) / len(base)
+    v_keep = {k: lst for k, lst in vocab.items()
+              if "->" not in k or w.get(k, 0.0) >= cutoff}
+    merged_vocab = dict(cur.get("vocab", {}))
+    merged_vocab.update({k: lst for k, lst in v_keep.items() if "->" in k})
+    if len(merged_vocab) > 24:
+        order = sorted(merged_vocab, key=lambda k: w.get(k, 0.0), reverse=True)[:24]
+        merged_vocab = {k: merged_vocab[k] for k in order}
+    all_p[key] = {"weights": {k: round(val, 4) for k, val in w.items()},
+                  "vocab": merged_vocab, "runs": cur.get("runs", 0) + 1,
+                  "last": {"solved": bool(solved), "waves": waves}}
+    with open(path, "w") as f:
+        json.dump(all_p, f, indent=2)
+    return all_p[key]
+
+
 class WaveExplorer:
-    def __init__(self, verify, domain="real", dim=2, bounds=(-10.0, 10.0), width=48, tol=1e-6):
+    def __init__(self, verify, domain="real", dim=2, bounds=(-10.0, 10.0), width=48, tol=1e-6, priors=None):
         self.verify, self.domain, self.dim, self.bounds, self.width, self.tol = verify, domain, dim, bounds, width, tol
         self.vocab = {k: [k] for k in ("contract", "mirror", "origin_mirror", "orthogonal", "fine_step", "twin_slide", "axial")}
         self.weights = {k: 1.0 for k in self.vocab}; self.synth = []; self.lin = 1.0
+        self.inherited = []
+        if priors:
+            for k, lst in (priors.get("vocab") or {}).items():
+                if k not in self.vocab and len(self.vocab) < 16 and isinstance(lst, list):
+                    # only inherit a composite whose parts this run actually has
+                    if all(a in self.vocab or a in ("contract", "mirror", "origin_mirror", "orthogonal", "fine_step", "twin_slide", "axial") for a in lst):
+                        self.vocab[k] = list(lst); self.inherited.append(k)
+            for k, v in (priors.get("weights") or {}).items():
+                if k in self.vocab:
+                    self.weights[k] = max(0.25, min(20.0, float(v)))
+            if self.inherited:
+                _emit(**{"class": "Representation"}, boundary=f"priors: {priors.get('runs', 0)} prior run(s)",
+                      observation=f"opened with {len(self.inherited)} inherited composite(s): {', '.join(self.inherited)}",
+                      transformation="load_priors", outcome="continued")
 
     def _seed(self, i, jitter=0.0):
         p = 2.0 * math.tan(math.radians(((i / (self.width + 1)) * 89.0 + jitter) % 89.5))

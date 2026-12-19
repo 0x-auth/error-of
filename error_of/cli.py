@@ -4,6 +4,7 @@
     error-of report <case-id>         print a stored case as Markdown
     error-of search <text>            find stored cases by class, boundary or text
     error-of patterns                 recurring signatures and classes
+    error-of explore <target>         search by wave; learns move weights across runs
     error-of walk <e1> <e2> ...       diagnose a walk from its signed errors
                                       (two remembered errors per step, no history)
 """
@@ -81,6 +82,20 @@ def cmd_patterns():
         if v > 1:
             ex = next(c for c in cases if c["signature"] == k)
             print(f"  {v:4}  {k}  e.g. {' '.join(ex['command'])}")
+    try:
+        from . import explore
+        with open(explore.priors_path()) as f:
+            pri = json.load(f)
+    except Exception:
+        pri = {}
+    if pri:
+        print("\nexplore priors (space -> learned move weights):")
+        for space, d in sorted(pri.items()):
+            w = d.get("weights", {})
+            top = ", ".join(f"{k}:{w[k]:.1f}" for k in sorted(w, key=w.get, reverse=True)[:4])
+            print(f"  {space:<10} runs={d.get('runs', 0):<4} {top}")
+            for comp in sorted(d.get("vocab", {}), key=lambda k: w.get(k, 0.0), reverse=True)[:3]:
+                print(f"               composite {comp}  w={w.get(comp, 0.0):.1f}")
     return 0
 
 
@@ -102,7 +117,7 @@ def cmd_walk(values):
 def cmd_explore(argv):
     from . import explore
     if not argv or argv[0] in ("-h", "--help"):
-        print("usage: error-of explore <expr | verifier.py> [--int] [--waves N] [--width N] [--bounds LO HI]")
+        print("usage: error-of explore <expr | verifier.py> [--int] [--waves N] [--width N] [--bounds LO HI] [--no-priors]")
         return 2
     t, is_i = argv[0], "--int" in argv
     wv = int(argv[argv.index("--waves")+1]) if "--waves" in argv else 150
@@ -110,10 +125,16 @@ def cmd_explore(argv):
     b = (float(argv[argv.index("--bounds")+1]), float(argv[argv.index("--bounds")+2])) if "--bounds" in argv else ((-100., 100.) if is_i else (-10., 10.))
     if os.path.isfile(t): vf, vn, dm, di, tol = explore.load_file(t); lbl = os.path.basename(t)
     else: vf, vn, dm, di = explore.compile_inline(t, is_i); tol = 0.0 if is_i else 1e-6; lbl = t
-    st, err, best, w, sy = explore.WaveExplorer(vf, dm, di, b, wd, tol).run(wv, lbl)
+    pri = None if "--no-priors" in argv else explore.load_priors(dm, di)
+    ex = explore.WaveExplorer(vf, dm, di, b, wd, tol, priors=pri)
+    st, err, best, w, sy = ex.run(wv, lbl)
+    solved = err <= tol
+    if "--no-priors" not in argv:
+        explore.save_priors(dm, di, w, ex.vocab, solved, st)
     top = ", ".join(f"{k}:{w[k]:.1f}" for k in sorted(w, key=w.get, reverse=True)[:3])
-    print(f"Target: {lbl} | Waves: {st} | Err: {err:.6g} | Sol: {dict(zip(vn, best)) if isinstance(best, list) and len(best)==len(vn) else best} | Top: [{top}]")
-    return 0 if err <= tol else 1
+    inh = f" | Inherited: {len(ex.inherited)}" if ex.inherited else ""
+    print(f"Target: {lbl} | Waves: {st} | Err: {err:.6g} | Sol: {dict(zip(vn, best)) if isinstance(best, list) and len(best)==len(vn) else best} | Top: [{top}]{inh}")
+    return 0 if solved else 1
 
 def main():
     a = sys.argv[1:]

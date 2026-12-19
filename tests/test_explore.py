@@ -1,9 +1,12 @@
 import os
 import random
+import shutil
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from error_of import explore
 from error_of.explore import WaveExplorer, compile_inline
 from error_of.walk import diagnose
 
@@ -86,6 +89,61 @@ class TestDiscrete(unittest.TestCase):
         waves = [seen[i:i + width] for i in range(width, len(seen) - width, width)]
         dup_rate = sum(len(w) - len(set(w)) for w in waves) / max(1, sum(len(w) for w in waves))
         self.assertLess(dup_rate, 0.2)
+
+
+
+
+class TestPriors(unittest.TestCase):
+    """explore's learned move weights survive the process and bias the next run."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self._old = os.environ.get("ERROR_OF_HOME")
+        os.environ["ERROR_OF_HOME"] = self.home
+
+    def tearDown(self):
+        if self._old is None:
+            os.environ.pop("ERROR_OF_HOME", None)
+        else:
+            os.environ["ERROR_OF_HOME"] = self._old
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def test_empty_when_nothing_stored(self):
+        self.assertEqual(explore.load_priors("real", 2), {})
+
+    def test_round_trip_and_blend(self):
+        explore.save_priors("real", 2, {"contract": 9.0, "mirror": 1.0}, {}, True, 12)
+        p1 = explore.load_priors("real", 2)
+        self.assertEqual(p1["runs"], 1)
+        self.assertGreater(p1["weights"]["contract"], p1["weights"]["mirror"])
+        explore.save_priors("real", 2, {"contract": 9.0, "mirror": 1.0}, {}, True, 12)
+        p2 = explore.load_priors("real", 2)
+        self.assertEqual(p2["runs"], 2)
+        self.assertGreater(p2["weights"]["contract"], p1["weights"]["contract"])
+
+    def test_spaces_do_not_mix(self):
+        explore.save_priors("real", 2, {"contract": 9.0}, {}, True, 5)
+        self.assertEqual(explore.load_priors("perm", 8), {})
+        self.assertEqual(explore.load_priors("real", 3), {})
+
+    def test_composite_inherited_into_vocab(self):
+        explore.save_priors("real", 2, {"contract": 9.0, "mirror": 9.0, "contract->mirror": 15.0},
+                            {"contract->mirror": ["contract", "mirror"]}, True, 7)
+        pri = explore.load_priors("real", 2)
+        ex = explore.WaveExplorer(lambda v: abs(v[0]) + abs(v[1]), "real", 2, priors=pri)
+        self.assertIn("contract->mirror", ex.vocab)
+        self.assertIn("contract->mirror", ex.inherited)
+        self.assertEqual(ex.vocab["contract->mirror"], ["contract", "mirror"])
+
+    def test_weak_composite_not_kept(self):
+        explore.save_priors("real", 2, {"contract": 10.0, "mirror": 10.0, "contract->mirror": 0.3},
+                            {"contract->mirror": ["contract", "mirror"]}, True, 7)
+        self.assertNotIn("contract->mirror", explore.load_priors("real", 2)["vocab"])
+
+    def test_no_priors_leaves_defaults(self):
+        ex = explore.WaveExplorer(lambda v: abs(v[0]), "real", 2, priors=None)
+        self.assertEqual(ex.inherited, [])
+        self.assertEqual(set(ex.weights.values()), {1.0})
 
 
 if __name__ == "__main__":
