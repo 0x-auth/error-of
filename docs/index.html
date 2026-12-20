@@ -165,6 +165,7 @@ error-of patterns</pre>
           <li>Flat commercial license, or a per-seat team plan on GitHub Marketplace (coming)</li>
         </ul>
         <a class="btn pri" href="mailto:bits.abhi@gmail.com?subject=error-of%20commercial%20license">Get a license</a>
+        <button class="mono email" data-email="bits.abhi@gmail.com" style="margin-top:8px;background:none;border:0;color:var(--mut);font-size:13px;cursor:pointer;padding:0;text-align:left">bits.abhi@gmail.com · tap to copy</button>
       </div>
     </div>
   </section>
@@ -191,6 +192,14 @@ error-of patterns</pre>
     var next=(cur?cur==="dark":mql)?"light":"dark";
     document.documentElement.setAttribute("data-theme",next);
     try{localStorage.setItem(k,next);}catch(e){}
+  });
+  document.querySelectorAll(".email").forEach(function(b){
+    b.addEventListener("click",function(){
+      var em=b.getAttribute("data-email");
+      var done=function(){var o=b.textContent;b.textContent=em+" · copied ✓";setTimeout(function(){b.textContent=o;},1600);};
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(em).then(done,done);}
+      else{try{var t=document.createElement("textarea");t.value=em;document.body.appendChild(t);t.select();document.execCommand("copy");document.body.removeChild(t);done();}catch(e){}}
+    });
   });
 })();
 </script>
