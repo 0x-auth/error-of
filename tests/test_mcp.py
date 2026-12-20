@@ -22,7 +22,7 @@ class TestMCP(unittest.TestCase):
         ])
         self.assertEqual(res[0]["result"]["serverInfo"]["name"], "error-of")
         names = [t["name"] for t in res[1]["result"]["tools"]]
-        self.assertEqual(names, ["observe_run", "walk_step", "search_cases"])
+        self.assertEqual(names, ["observe_run", "walk_step", "search_cases", "patterns", "explore"])
 
     def test_walk_step_detects_cycle(self):
         res = self._rpc([
