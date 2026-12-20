@@ -128,7 +128,7 @@ def serve() -> int:
             res = {
                 "protocolVersion": "2024-11-05",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "error-of", "version": "0.3.0"},
+                "serverInfo": {"name": "error-of", "version": "0.3.1"},
             }
         elif method == "tools/list":
             res = {"tools": TOOLS}

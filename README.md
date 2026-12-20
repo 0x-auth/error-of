@@ -1,5 +1,7 @@
 # error-of
 
+`mcp-name: io.github.0x-auth/error-of`
+
 **Stop AI agents and CI loops from burning tokens in infinite retry cycles.**
 Zero-dependency boundary classifier, O(1) 3-point cycle/drift detector (`k = (e_now + e_prev) / e_last`), invariant-gated input self-healing, and native **MCP Server**.
 
