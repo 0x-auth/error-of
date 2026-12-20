@@ -28,9 +28,32 @@ Exposes three zero-latency tools directly to your agent:
 - `walk_step(walk_id, error)` — detects cycling (`|k| < 2`), stalling (`k = +2`), or geometric convergence/divergence from **only the last two signed errors** (O(1) memory, zero state history).
 - `search_cases(query)` — queries prior boundary observations in `~/.error-of/cases.jsonl`.
 
-### Commercial & Team Integration
+### Use it in CI (GitHub Action)
 
-Core CLI and MCP server are open source. For custom invariant rulesets, private multi-agent telemetry stores, or CI/CD loop-breaker integration for engineering teams: `bits.abhi@gmail.com`.
+Wrap any CI step so a looping agent or flaky retry is caught instead of timing out and burning minutes:
+
+```yaml
+- uses: 0x-auth/error-of@v0
+  with:
+    command: npm test        # or your agent / build / regression step
+```
+
+### See it in 10 seconds
+
+Wrap any agent or command. The moment the loop starts repeating, error-of reads it from the last two errors (`k = (e_now + e_prev) / e_last`) and says stop, before it burns another hundred retries.
+
+```bash
+error-of run <your agent or command>
+```
+
+### Free vs paid
+
+**Free forever (MIT):** the CLI, the `error-of run` wrapper, the MCP server, local observation and O(1) cycle detection. Install it, wrap your agent, stop the loop. No account, no key.
+
+**Paid (teams):** shared multi-agent pattern telemetry across machines and repos, custom invariant rulesets, and CI/CD loop-breaker integration. Flat commercial license from **$2,500**.
+
+- Support / sponsor: **https://github.com/sponsors/0x-auth**
+- Commercial & team license: **bits.abhi@gmail.com**
 
 ---
 

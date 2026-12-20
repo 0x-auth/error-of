@@ -1,0 +1,36 @@
+name: 'error-of'
+description: 'Stop AI agents and CI loops burning time in infinite retry cycles. Wrap any command; error-of classifies the failure and halts detected loops with O(1) 3-point cycle math.'
+author: '0x-auth'
+branding:
+  icon: 'repeat'
+  color: 'purple'
+inputs:
+  command:
+    description: 'The command to run under error-of (your agent, build, or test step).'
+    required: true
+  python-version:
+    description: 'Python version used to install error-of.'
+    required: false
+    default: '3.12'
+  version:
+    description: 'error-of version to install (default: latest on PyPI).'
+    required: false
+    default: ''
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install error-of
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.version }}" ]; then
+          pip install --quiet "error-of==${{ inputs.version }}"
+        else
+          pip install --quiet error-of
+        fi
+    - name: Run under error-of
+      shell: bash
+      run: error-of run ${{ inputs.command }}
