@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.json",
+  "name": "io.github.0x-auth/error-of",
+  "description": "Stop AI agent retry loops: O(1) 3-point cycle/drift detector, boundary classifier, and invariant-gated self-healing.",
+  "repository": {
+    "url": "https://github.com/0x-auth/error-of",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "error-of",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

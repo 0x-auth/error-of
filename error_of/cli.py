@@ -15,6 +15,7 @@ from collections import Counter
 
 from . import core
 from . import walk
+from . import mcp
 
 
 def cmd_run(argv, out_dir):
@@ -153,6 +154,8 @@ def main():
     if a[0] == "explore" and len(a) > 1: return cmd_explore(a[1:])
     if a[0] == "walk" and len(a) > 1:
         return cmd_walk(a[1:])
+    if a[0] == "mcp":
+        return mcp.serve()
     print(__doc__)
     return 2
 

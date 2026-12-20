@@ -1,5 +1,37 @@
 # error-of
 
+**Stop AI agents and CI loops from burning tokens in infinite retry cycles.**
+Zero-dependency boundary classifier, O(1) 3-point cycle/drift detector (`k = (e_now + e_prev) / e_last`), invariant-gated input self-healing, and native **MCP Server**.
+
+```bash
+pip install error-of
+error-of mcp   # stdio JSON-RPC 2.0 MCP server for Claude Code, Cursor, OpenCode
+```
+
+### MCP Client Config (Claude Code / Cursor / Windsurf)
+
+```json
+{
+  "mcpServers": {
+    "error-of": {
+      "command": "error-of",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Exposes three zero-latency tools directly to your agent:
+- `observe_run(command)` — runs commands and returns typed boundary, assumption, directional `side` (`too big` / `too slow` / `too coarse`), and invariant transformations instead of raw stack traces.
+- `walk_step(walk_id, error)` — detects cycling (`|k| < 2`), stalling (`k = +2`), or geometric convergence/divergence from **only the last two signed errors** (O(1) memory, zero state history).
+- `search_cases(query)` — queries prior boundary observations in `~/.error-of/cases.jsonl`.
+
+### Commercial & Team Integration
+
+Core CLI and MCP server are open source. For custom invariant rulesets, private multi-agent telemetry stores, or CI/CD loop-breaker integration for engineering teams: `bits.abhi@gmail.com`.
+
+---
+
 Errors as observations. See `PRD.md` and `docs/architecture.md`.
 
 ```
